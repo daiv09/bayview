@@ -14,6 +14,8 @@ export class Picker {
     listen(canvas, 'pointerdown', (e) => { down = e.isPrimary ? { x: e.clientX, y: e.clientY, moved: e.button !== 0 } : null; });
     listen(canvas, 'pointerup', (e) => { if (down && !down.moved && e.isPrimary) onPick(this.at(e.clientX, e.clientY)); down = null; });
   }
+  /** Looks at another building from now on. */
+  reset(building) { this.building = building; this.hovered = null; this.dirty = true; }
   at(x, y) { const r = this.canvas.getBoundingClientRect(); return this.cast(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2); }
   /** First visible hit whose test passes; a solid wall ends the search. */
   hit(nx, ny, far = Infinity, accept = () => true) {

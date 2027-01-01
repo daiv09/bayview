@@ -60,7 +60,7 @@ export class Sitting {
       }
       let goal = null, least = Infinity;
       for (const r of [0.62, 0.75, 0.9, 1.1, 1.4]) for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, x = base.x + Math.cos(a) * r, z = base.z + Math.sin(a) * r, c = Math.hypot(x - here.x, z - here.z) + r * 0.3; if (c < least && building.isFree(x, z, RADIUS + 0.01) && !this.#walled(here, x, z)) { least = c; goal = new THREE.Vector3(x, EYE, z); } }
-      goal ??= new THREE.Vector3(...[building.rooms[item.room].walk.from].flatMap(([x, z]) => [x, EYE, z]));
+      goal ??= new THREE.Vector3(...[(building.rooms[item.room] ?? building.rooms[building.home]).walk.from].flatMap(([x, z]) => [x, EYE, z]));
       tweens.run('sit', 0.7, (k) => { cam.position.lerpVectors(here, goal, k); if (chair) { chair.position.z = s.out * (1 - smooth(Math.max(0, (k - 0.35) / 0.65))); this.shadows(); } rig.invalidate(); }, () => {
         if (chair) building.blocks.set(chair, this.#box(chair));
         this.item = null; this.moving = false; rig.scripted = false; rig.mode = 'walk'; rig.seat = null; rig.pitch = -0.08; rig.velocity.set(0, 0); rig.view = 'walk'; rig.roomId = building.roomAt(cam.position.x, cam.position.z); rig.aim(); rig.onView?.(rig); this.onChange(); after?.();

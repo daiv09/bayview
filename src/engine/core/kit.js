@@ -1,7 +1,7 @@
 // Geometry helpers shared by every builder. All units are metres.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Seeded random numbers, so the room looks the same on every load. */
 export function rng(seed) {
@@ -58,6 +58,22 @@ export function bentPanel(w, h, d, bend) {
 }
 
 /**
+ * Shares identical vertices, like mergeVertices from three.js but with a typed hash table instead of string keys.
+ * A floor is a few thousand small merges, so this is most of its loading time.
+ */
+function weld(geo) {
+  const n = geo.attributes.position.count, parts = [geo.attributes.position, geo.attributes.normal, geo.attributes.uv], whole = new Int32Array(n * 8);
+  parts.forEach(({ array: a, itemSize: s }, p) => { const at = [0, 3, 6][p]; for (let i = 0; i < n; i++) for (let k = 0; k < s; k++) whole[i * 8 + at + k] = Math.round(a[i * s + k] * 1e4); });
+  let size = 64; while (size < n * 2) size *= 2; const table = new Int32Array(size).fill(-1), index = new Uint32Array(n), keep = new Uint32Array(n); let count = 0;
+  for (let i = 0; i < n; i++) {
+    const o = i * 8; let h = 0; for (let k = 0; k < 8; k++) h = Math.imul(h ^ whole[o + k], 0x9e3779b1) ^ (h >>> 15); h &= size - 1;
+    for (;;) { const j = table[h]; if (j < 0) { table[h] = count; keep[count] = i; index[i] = count++; break; } const q = keep[j] * 8; let same = true; for (let k = 0; k < 8; k++) if (whole[q + k] !== whole[o + k]) { same = false; break; } if (same) { index[i] = j; break; } h = (h + 1) & (size - 1); }
+  }
+  const out = new THREE.BufferGeometry(); parts.forEach(({ array: a, itemSize: s }, p) => { const b = new Float32Array(count * s); for (let i = 0; i < count; i++) for (let k = 0; k < s; k++) b[i * s + k] = a[keep[i] * s + k]; out.setAttribute(['position', 'normal', 'uv'][p], new THREE.BufferAttribute(b, s)); });
+  out.setIndex(new THREE.BufferAttribute(count > 65535 ? index : new Uint16Array(index), 1)); return out;
+}
+
+/**
  * Collects primitives and merges them into one mesh per material, so a
  * detailed object such as a chair costs three or four draw calls, not forty.
  */
@@ -79,7 +95,7 @@ export class Assembly {
     const group = new THREE.Group();
     group.name = this.name;
     for (const [material, geos] of this.bins) {
-      const mesh = new THREE.Mesh(mergeVertices(mergeGeometries(geos, false)), material);
+      const mesh = new THREE.Mesh(weld(mergeGeometries(geos, false)), material);
       mesh.name = `${this.name}:${material.name}`;
       mesh.castShadow = cast && !material.transparent;
       mesh.receiveShadow = receive;

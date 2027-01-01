@@ -15,10 +15,10 @@ export class CameraRig {
     Object.assign(this, { canvas, tweens, building, onView, invalidate });
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 170);
     this.mode = 'orbit'; this.view = null; this.held = new Set(); this.velocity = new THREE.Vector2(); this.yaw = 0; this.pitch = 0; this.nod = 0; this.returnView = null; this.running = false; this.seat = null; this.clock = 0; this.roomId = null;
-    const c = this.controls = new OrbitControls(this.camera, canvas), B = building.bounds;
+    const c = this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(c, { enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.7, zoomSpeed: 0.8, minDistance: 0.5, maxDistance: 120, maxPolarAngle: 1.52, screenSpacePanning: false });
     listen(c, 'start', () => { this.tweens.cancel('camera'); this.#setView(null); });
-    listen(c, 'change', () => { const t = c.target; t.set(clamp(t.x, B.x0, B.x1), clamp(t.y, 0, 2.9), clamp(t.z, B.z0, B.z1)); invalidate(); });
+    listen(c, 'change', () => { const t = c.target, { bounds: B, height } = this.building; t.set(clamp(t.x, B.x0, B.x1), clamp(t.y, 0, height), clamp(t.z, B.z0, B.z1)); invalidate(); });
 
     listen(window, 'keydown', (e) => this.#key(e, true)); listen(window, 'keyup', (e) => this.#key(e, false)); listen(window, 'blur', () => this.held.clear());
     let drag = null;
@@ -31,6 +31,11 @@ export class CameraRig {
     for (const t of ['pointerup', 'pointercancel']) listen(canvas, t, () => { drag = null; });
   }
 
+  /** Hands the camera to another level, or to the tower. Its position is kept unless the caller moves it. */
+  setBuilding(building) {
+    this.building = building; this.returnView = null; this.held.clear(); this.velocity.set(0, 0); this.roomId = null;
+    this.camera.near = building.near ?? 0.05; this.camera.far = building.far ?? 400; this.controls.maxDistance = building.reach ?? 260; this.controls.maxPolarAngle = building.maxPolar ?? 1.52; this.controls.minDistance = building.closest ?? 0.5; this.camera.updateProjectionMatrix();
+  }
   get firstPerson() { return this.mode === 'walk' || this.mode === 'seat'; }
   /** True during a scripted move that must not be interrupted, such as sitting down. */
   get busy() { return this.scripted === true; }
@@ -60,7 +65,7 @@ export class CameraRig {
   }
   zoom(factor) {
     if (this.mode !== 'orbit') return;
-    const t = this.controls.target.clone(), o = this.camera.position.clone().sub(t); o.setLength(clamp(o.length() * factor, 0.5, 120)); this.fly({ position: o.add(t), target: t, fov: this.camera.fov }, 0.25); this.#setView(null);
+    const t = this.controls.target.clone(), o = this.camera.position.clone().sub(t); o.setLength(clamp(o.length() * factor, this.controls.minDistance, this.controls.maxDistance)); this.fly({ position: o.add(t), target: t, fov: this.camera.fov }, 0.25); this.#setView(null);
   }
 
   /** Eased camera move. Swings around the target when both ends look at it from a similar side. */
@@ -77,8 +82,8 @@ export class CameraRig {
   }
 
   /** Distance at which a box fits the window, leaving room for the bars. */
-  #fit({ direction, target, fov, box }) {
-    const cam = new THREE.PerspectiveCamera(fov, this.camera.aspect, 0.05, 170), t = new THREE.Vector3(...target), dir = new THREE.Vector3(...direction).normalize();
+  fit({ direction, target, fov, box }) {
+    const cam = new THREE.PerspectiveCamera(fov, this.camera.aspect, 0.05, 900), t = new THREE.Vector3(...target), dir = new THREE.Vector3(...direction).normalize();
     const corners = [box.x0, box.x1].flatMap((x) => [box.z0, box.z1].flatMap((z) => [0, box.top && z === box.z0 ? box.top : 0.2].map((y) => new THREE.Vector3(x, y, z)))), low = innerHeight < 560 ? -0.3 : -0.57;
     // For each distance, slide the target over the floor until the box sits centred between the bars.
     const home = t.clone(), ahead = new THREE.Vector3(-dir.x, 0, -dir.z).normalize(), middle = (low + 0.86) / 2, tan = Math.tan(degToRad(fov / 2));
@@ -90,16 +95,19 @@ export class CameraRig {
       }
       return span.ps.every((p) => p.z < 1 && Math.abs(p.x) < 0.94) && span.hi < 0.875 && span.lo > low - 0.015;
     };
-    let near = 2, far = 118; for (let i = 0; i < 24; i++) { const mid = (near + far) / 2; if (place(mid)) far = mid; else near = mid; }
+    let near = 2, far = 260; for (let i = 0; i < 24; i++) { const mid = (near + far) / 2; if (place(mid)) far = mid; else near = mid; }
     place(far); return { position: dir.multiplyScalar(far).add(t), target: t.clone(), fov };
   }
-  overview() { const B = this.building.bounds; return this.#fit({ direction: [0.2, 1.3, 1], target: [(B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2 + 0.9], fov: 30, box: { ...B, top: 2.9 } }); }
+  overview() { return this.building.pose ? this.building.pose(this) : this.levelPose(this.building); }
+  /** The view of a whole level from above and in front. Needs only its bounds and height, so it can be worked out before the level exists. */
+  levelPose({ bounds: B, height }) { const upright = this.camera.aspect < 0.85 && B.x1 - B.x0 > B.z1 - B.z0; /* in portrait, look along the long side */ return this.fit({ direction: upright ? [1, 1.9, 0.1] : [0.2, 1.3, 1], target: [(B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2 + 0.9], fov: 30, box: { ...B, top: height } }); }
 
   goTo(name, duration = 1.5) {
-    const room = this.building.rooms[name], p = this.building.presets[name];
+    const suite = this.building.suites?.[name], room = this.building.rooms[name] ?? suite, p = this.building.presets[name];
+    if (suite && this.mode === 'walk') { this.walkFrom(new THREE.Vector3(suite.walk.from[0], EYE, suite.walk.from[1]), new THREE.Vector3(suite.walk.look[0], 1.2, suite.walk.look[1]), duration); return; }
     if (room && this.mode === 'walk') { this.startWalk(name, duration); return; }
     this.mode = 'orbit'; this.seat = null; this.held.clear(); this.returnView = null; this.nod = 0;
-    this.fly(name === 'overview' ? this.overview() : room ? this.#fit({ direction: [0.18, 1.02, 1], target: [(room.x0 + room.x1) / 2, 0.3, (room.z0 + room.z1) / 2], fov: 36, box: { ...room, top: 2 } })
+    this.fly(name === 'overview' ? this.overview() : room ? this.fit({ direction: [0.18, 1.02, 1], target: [(room.x0 + room.x1) / 2, 0.3, (room.z0 + room.z1) / 2], fov: 36, box: { ...room, top: 2 } })
       : { position: new THREE.Vector3(...p.position), target: new THREE.Vector3(...p.target), fov: p.fov }, duration, null, { arc: !room });
     this.view = name; this.onView?.(this);
   }
@@ -107,7 +115,7 @@ export class CameraRig {
   startWalk(roomId = this.nearestRoom(), duration = 1.5) {
     const { from, look } = this.building.rooms[roomId].walk; this.walkFrom(new THREE.Vector3(from[0], EYE, from[1]), new THREE.Vector3(look[0], 1.2, look[1]), duration);
   }
-  nearestRoom() { const t = this.mode === 'orbit' ? this.controls.target : this.camera.position; return this.building.rooms[this.view] ? this.view : this.view === 'overview' || !this.view ? 'hall' : this.building.roomAt(t.x, t.z) ?? 'hall'; }
+  nearestRoom() { const t = this.mode === 'orbit' ? this.controls.target : this.camera.position; return this.building.rooms[this.view] ? this.view : this.view === 'overview' || !this.view ? this.building.home : this.building.roomAt(t.x, t.z) ?? this.building.home; }
   walkFrom(position, target, duration = 1.2, done) {
     this.mode = 'walk'; this.seat = null; this.returnView = null; this.velocity.set(0, 0); this.nod = 0; Object.assign(this, this.anglesTo(target, position));
     this.fly({ position, target, fov: WALK_FOV }, duration, done); this.view = 'walk'; this.roomId = this.building.roomAt(position.x, position.z); this.onView?.(this);
@@ -178,7 +186,7 @@ export class CameraRig {
   /** Leaves out whatever stands between the eye and the computer, such as the back of its chair. */
   #clip() { this.camera.near = Math.max(0.05, this.camera.position.distanceTo(this.screen.mesh.getWorldPosition(new THREE.Vector3())) - 0.3); this.camera.updateProjectionMatrix(); this.invalidate(); }
   leaveScreen(done) {
-    const s = this.saved; if (!s) return; this.camera.near = 0.05; this.saved = null; this.screen = null;
+    const s = this.saved; if (!s) return; this.camera.near = this.near; this.saved = null; this.screen = null;
     this.fly(s, 1, () => { Object.assign(this, { mode: s.mode, yaw: s.yaw, pitch: s.pitch, seat: s.seat, returnView: s.returnView, view: s.view }); this.controls.target.copy(s.target); this.controls.enabled = s.mode === 'orbit'; this.onView?.(this); done?.(); });
   }
   /** Screen rectangle in page pixels, for laying the live desktop over the glass. */
@@ -191,14 +199,23 @@ export class CameraRig {
   resize(aspect) {
     this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
     if (this.mode === 'screen' && !this.tweens.has('camera')) { const p = this.#screenPose(); this.camera.position.copy(p.position); this.camera.quaternion.copy(p.quaternion); this.#clip(); }
-    else if (this.mode === 'orbit' && (this.view === 'overview' || this.building.rooms[this.view])) this.goTo(this.view, 0);
+    else if (this.mode === 'orbit' && (this.view === 'overview' || this.building.rooms[this.view] || this.building.suites?.[this.view])) this.goTo(this.view, 0);
   }
 
   /** What the walls should open up for, or null in first person. */
   get focusPoint() { return this.mode === 'orbit' ? this.controls.target : null; }
+  /** Everyday near plane, restored after looking into a screen. */
+  get near() { return this.building.near ?? 0.05; }
+
+  /** Seen from far off, thin layers need a deeper near plane to stay apart; up close it has to be short. */
+  #focusDepth() {
+    if (this.building.near || this.mode === 'screen') return; const near = this.mode === 'orbit' ? clamp(this.camera.position.distanceTo(this.controls.target) * 0.05, 0.05, 2) : 0.05;
+    if (Math.abs(near - this.camera.near) > this.camera.near * 0.08) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
+  }
 
   /** Returns true while the camera is travelling. */
   update(dt) {
+    this.#focusDepth();
     if (this.tweens.has('camera') || this.busy) return true;
     if (this.mode === 'orbit') return this.controls.update();
     if (this.mode === 'screen') return false;

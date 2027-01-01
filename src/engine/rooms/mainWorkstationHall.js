@@ -33,13 +33,14 @@ export function mainWorkstationHall(ctx, g, { N }) {
   addPlant(ctx, g, { id: 'plant-south-east', kind: 2, at: [4.2, 4.65], place: 'South-east corner, by the hallway entrance', seed: 14 });
   addWorkstationCluster(ctx, g, LAYOUT);
 
-  const [rx, , rz] = LAYOUT.rows[0];
+  // Views are in world coordinates; the hall itself can sit anywhere on a floor.
+  const [rx, , rz] = LAYOUT.rows[0], [cx, cz] = ctx.centre, world = ([x, y, z]) => [x + cx, y, z + cz];
   return {
     walk: { from: [2.7, 4.5], look: [1.2, -1.5] },
     presets: {
-      entrance: { position: [2.95, 1.62, 4.75], target: [-0.7, 0.85, -1.6], fov: 60 },
-      printer: { position: [0.15, 1.72, -3.0], target: [-0.85, 0.92, -5.0], fov: 48 },
-      workstation: { position: [rx + 0.3, 1.78, rz + 1.85], target: [rx + 0.74, 0.84, rz + 0.3], fov: 46 },
+      entrance: { position: world([2.95, 1.62, 4.75]), target: world([-0.7, 0.85, -1.6]), fov: 60 },
+      printer: { position: world([0.15, 1.72, -3.0]), target: world([-0.85, 0.92, -5.0]), fov: 48 },
+      workstation: { position: world([rx + 0.3, 1.78, rz + 1.85]), target: world([rx + 0.74, 0.84, rz + 0.3]), fov: 46 },
     },
   };
 }

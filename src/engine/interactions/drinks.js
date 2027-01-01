@@ -21,10 +21,17 @@ class Steam {
 export class Drinks {
   constructor({ scene, rig, tweens, building, picker, hud, shadows, invalidate, select }) {
     Object.assign(this, { rig, tweens, building, picker, hud, shadows, invalidate, select }); this.held = null; this.busy = false; this.steams = []; this.sway = 0;
-    this.loose = new THREE.Group(); this.loose.name = 'loose-cups'; this.loose.userData.loose = true; scene.add(this.loose, rig.camera);
+    this.#stage(scene);
   }
-  #refresh(item) { this.hud.refresh(item, false); if (this.building.machine) this.hud.refresh(this.building.machine.item, false); this.hud.showHand(this.held); this.invalidate(); }
-  #free(item) { const m = this.building.machine; if (m?.onTray === item) m.onTray = null; }
+  #stage(scene) { this.loose = new THREE.Group(); this.loose.name = 'loose-cups'; this.loose.userData.loose = true; scene?.add(this.loose, this.rig.camera); }
+  /** Moves to another level. A cup in the hand comes along. */
+  setLevel(scene, building, from) {
+    const item = this.held; this.list = null; this.tweens.cancel('hand'); this.tweens.cancel('brew'); for (const s of this.steams) s?.group.removeFromParent(); this.building = building; this.#stage(scene); if (!item) return; this.busy = false; this.rig.sipping = false;
+    from?.batcher?.release(item.group); item.room = null; for (const k of ['Location', 'Station', 'Office']) delete item.facts[k]; item.facts.Room = 'In your hand'; item.id = `carried/${item.group.name}`; building.adopt?.(item);
+  }
+  #machineOf(item) { return this.building.machines?.find((m) => m.onTray === item); }
+  #refresh(item) { this.hud.refresh(item, false); for (const m of this.building.machines ?? []) this.hud.refresh(m.item, false); this.hud.showHand(this.held); this.invalidate(); }
+  #free(item) { const m = this.#machineOf(item); if (m) m.onTray = null; }
 
   /* ---------- Machine ---------- */
 
@@ -54,7 +61,7 @@ export class Drinks {
   /* ---------- Hand ---------- */
 
   pickUp(item) {
-    const { rig } = this; if (this.busy || this.building.machine?.busy && this.building.machine.onTray === item) { this.hud.say('Wait for the cup to fill.'); return; }
+    const { rig } = this; if (this.busy || this.#machineOf(item)?.busy) { this.hud.say('Wait for the cup to fill.'); return; }
     if (this.held === item) return;
     if (this.held) { const old = this.held, spot = item.group.getWorldPosition(new THREE.Vector3()); this.#set(old, spot); }
     if (rig.mode === 'orbit') this.#stepUpTo(item);
@@ -65,7 +72,7 @@ export class Drinks {
   }
   /** From the model view, walk to within reach of the cup first. */
   #stepUpTo(item) {
-    const c = item.group.getWorldPosition(new THREE.Vector3()), b = this.building, room = b.rooms[item.room] ?? b.rooms.hall; let best = null, least = Infinity;
+    const c = item.group.getWorldPosition(new THREE.Vector3()), b = this.building, room = b.rooms[item.room] ?? b.rooms[b.home]; let best = null, least = Infinity;
     for (const r of [0.6, 0.8, 1, 1.3, 1.7]) for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.283, x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r; if (x < room.x0 || x > room.x1 || z < room.z0 || z > room.z1) continue; const cost = r + 0.1 * Math.abs(a - 1.57); if (cost < least && b.isFree(x, z, 0.25)) { least = cost; best = new THREE.Vector3(x, 1.62, z); } }
     this.rig.walkFrom(best ?? new THREE.Vector3(room.walk.from[0], 1.62, room.walk.from[1]), c, 1.2);
   }
@@ -73,7 +80,7 @@ export class Drinks {
   drink() {
     const item = this.held; if (!item || this.busy) return; const { cup, group: g } = item, { rig } = this;
     if (!rig.firstPerson) return;
-    if (cup.level < 0.01) { this.hud.say('The cup is empty. Refill it at the coffee machine in the staff room.'); return; }
+    if (cup.level < 0.01) { this.hud.say('The cup is empty. Refill it at a coffee machine.'); return; }
     this.busy = true; rig.sipping = true; const full = DRINKS[cup.drink].fill, l0 = cup.level, l1 = Math.max(0, l0 - full / 5) < 0.02 ? 0 : l0 - full / 5, mouth = new THREE.Vector3(0.012, -0.085, -0.185), tiltMax = 0.75 + (1 - l1 / full) * 0.45;
     const ease = (x) => { const t = THREE.MathUtils.clamp(x, 0, 1); return t * t * (3 - 2 * t); };
     this.tweens.run('hand', 2.1, (_, t) => {
@@ -95,7 +102,7 @@ export class Drinks {
     this.#refresh(item); this.hud.say('Cup put down.');
   }
   #set(item, at) { this.loose.attach(item.group); item.group.position.copy(at); item.group.quaternion.identity(); this.held = null; this.#settle(item); }
-  #settle(item) { const v = item.group.position, id = this.building.roomAt(v.x, v.z), r = this.building.rooms[id]; item.room = id; item.facts.Room = r?.name ?? 'Central hallway'; delete item.facts.Location; delete item.facts.Station; delete item.facts.Faces; }
+  #settle(item) { const v = item.group.position, id = this.building.roomAt(v.x, v.z), r = this.building.rooms[id]; item.room = id; item.facts.Room = r?.name ?? 'Central hallway'; if (r?.office) item.facts.Office = r.office; else delete item.facts.Office; delete item.facts.Location; delete item.facts.Station; delete item.facts.Faces; }
 
   /** Steam and hand sway. Returns true while something is visibly moving. */
   update(dt) {

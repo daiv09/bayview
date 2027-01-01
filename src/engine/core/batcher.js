@@ -9,8 +9,10 @@ export const SOURCE_LAYER = 3;
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 export class Batcher {
-  constructor(scene) {
-    this.records = []; this.batches = []; this.baked = []; scene.updateMatrixWorld(true);
+  constructor() { this.records = []; this.batches = []; this.baked = []; }
+  /** Gathers everything in the scene. pause() is called between batches so the frame rate survives a large floor. */
+  async collect(scene, pause = async () => {}) {
+    scene.updateMatrixWorld(true);
     const moving = new Map(), fixed = new Map(), put = (map, key, o) => { if (!map.has(key)) map.set(key, []); map.get(key).push(o); };
     scene.traverse((o) => {
       const m = o.material; if (!o.isMesh || Array.isArray(m) || m.isShaderMaterial || m.userData.own) return;
@@ -18,9 +20,12 @@ export class Batcher {
       const key = [m.uuid, o.castShadow, o.receiveShadow, Object.keys(o.geometry.attributes).sort(), !!o.geometry.index, o.renderOrder].join('|');
       if (moves) { if (!m.transparent || o.name === 'contact-shadow') put(moving, key, o); } else if (shown(o)) put(fixed, `${root.uuid}|${key}`, o);
     });
-    for (const list of fixed.values()) if (list.length > 1) this.#bake(scene, list);
-    for (const list of moving.values()) if (list.length > 3) this.#batch(scene, list);
+    for (const list of fixed.values()) if (list.length > 1) { this.#bake(scene, list); await pause(); }
+    for (const list of moving.values()) if (list.length > 3) { this.#batch(scene, list); await pause(); }
+    return this;
   }
+  /** Gives an object back its own draw, for when it leaves this level in someone's hand. */
+  release(object) { const mine = new Set(); object.traverse((o) => { if (o.isMesh) { mine.add(o); o.layers.enable(0); o.layers.disable(SOURCE_LAYER); } }); this.records = this.records.filter((r) => { if (!mine.has(r.o)) return true; r.batch.setVisibleAt(r.id, false); return false; }); }
   #dress(mesh, first, name) { mesh.name = name; mesh.castShadow = first.castShadow; mesh.receiveShadow = first.receiveShadow; mesh.renderOrder = first.renderOrder; mesh.raycast = () => {}; mesh.userData.decor = true; }
   #lift(o) { o.layers.disable(0); o.layers.enable(SOURCE_LAYER); }
 

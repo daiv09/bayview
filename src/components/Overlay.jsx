@@ -12,17 +12,33 @@ const Zoom = ({ d }) => (
 export default function Overlay() {
   return (
     <>
-      <canvas id="scene" tabIndex={0} role="application" aria-label="3D view of the office. Arrow keys turn the view or walk, Enter uses the object at the centre, N and P step through nearby objects. Every object is also listed under Objects." />
+      <canvas id="scene" tabIndex={0} role="application" aria-label="3D view of the tower and its offices. Arrow keys turn the view or walk, Enter uses the object at the centre, N and P step through nearby objects. Every object is also listed under Objects." />
       <div id="dot" aria-hidden="true" />
       <div id="prompt" hidden aria-hidden="true" />
       <div id="tip" hidden aria-hidden="true" />
 
       <header>
-        <div className="panel name"><h1>Bayview Office</h1><p id="where">Whole floor</p></div>
-        <button id="objects-toggle" type="button" aria-label="Browse all objects in the office" aria-expanded="false" aria-controls="objects">Objects</button>
+        <div className="panel name">
+          <div><h1 id="level">Bayview Tower</h1><p id="where" /></div>
+          <div className="steps" role="group" aria-label="Change floor">
+            <button type="button" data-step="1" aria-label="Up one floor"><Zoom d="M3.5 10L8 5.5l4.5 4.5" /></button>
+            <button type="button" data-step="-1" aria-label="Down one floor"><Zoom d="M3.5 6L8 10.5 12.5 6" /></button>
+          </div>
+        </div>
+        <div className="tools">
+          <button id="directory-toggle" type="button" aria-expanded="false" aria-controls="directory">Directory</button>
+          <button id="objects-toggle" type="button" aria-label="Browse all objects on this floor" aria-expanded="false" aria-controls="objects">Objects</button>
+        </div>
       </header>
 
-      <section id="objects" className="panel" aria-label="Objects in the office" hidden>
+      <section id="directory" className="panel" aria-labelledby="directory-title" hidden>
+        <div className="bar"><h2 id="directory-title">Directory</h2><button id="directory-close" className="close" type="button" aria-label="Close the directory"><Close /></button></div>
+        <input id="directory-find" type="search" placeholder="Find an office or floor" aria-label="Find an office or floor" autoComplete="off" />
+        <ul id="directory-list" />
+        <p id="directory-none" hidden>No office by that name. Try a floor number.</p>
+      </section>
+
+      <section id="objects" className="panel" aria-label="Objects on this floor" hidden>
         <div className="bar"><h2>Objects</h2><button id="objects-close" className="close" type="button" aria-label="Close object list"><Close /></button></div>
         <div id="objects-list" />
       </section>
@@ -61,11 +77,10 @@ export default function Overlay() {
         <nav className="panel" aria-label="Rooms and camera views">
           <div id="rooms" role="group" aria-label="Rooms" />
           <div id="views" role="group" aria-label="Camera views">
-            <button type="button" data-view="overview" aria-pressed="true" aria-label="Overview, isometric view">Overview</button>
-            <button type="button" data-view="entrance" aria-pressed="false" aria-label="Hall entrance view">Entrance</button>
-            <button type="button" data-view="printer" aria-pressed="false" aria-label="Printer station view">Printer</button>
-            <button type="button" data-view="workstation" aria-pressed="false" aria-label="Workstation close-up view">Workstation</button>
-            <button type="button" data-view="coffee" aria-pressed="false" aria-label="Coffee machine view">Coffee</button>
+            <button type="button" data-view="tower" aria-pressed="false" aria-label="The whole tower from outside">Tower</button>
+            <button type="button" data-view="overview" aria-pressed="true" aria-label="Overview of this floor">Overview</button>
+            <button type="button" data-view="spread" aria-pressed="false" aria-label="Spread the floors apart">Spread floors</button>
+            <span id="presets" />
             <button type="button" data-view="walk" aria-pressed="false" aria-label="Walk mode, first-person">Walk</button>
             <span className="zoom">
               <button type="button" data-zoom="1.3" aria-label="Zoom out"><Zoom d="M3 8h10" /></button>
@@ -75,8 +90,9 @@ export default function Overlay() {
         </nav>
       </footer>
 
+      <div id="veil" aria-hidden="true" />
       <div id="live" className="sr" role="status" aria-live="polite" />
-      <div id="loading" role="status">Setting out the furniture…</div>
+      <div id="loading" role="status">Building the tower…</div>
     </>
   );
 }

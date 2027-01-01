@@ -9,7 +9,7 @@ import { openLayer } from './dialog.js';
 import { createMiniDesktop } from './miniDesktop.js';
 
 export const LIVE = 'https://apple-os-sand.vercel.app/';
-const RELAY = 'http://localhost:5179/', WIDTH = 1440, HEIGHT = WIDTH * (SCREEN.height / SCREEN.width); // apple-os needs at least 1024 px
+const RELAY = 'http://localhost:5179/', WIDTH = 1440, heightFor = (size) => WIDTH * (size.height / size.width); // apple-os needs at least 1024 px
 const $ = (id) => document.getElementById(id);
 const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 
@@ -34,7 +34,7 @@ export class MacSession {
     if (this.item) return;
     this.item = item; item.wake(); const source = this.#source(), token = (this.token = {});
     document.body.classList.add('computing');
-    this.rig.enterScreen(item.screen, SCREEN, async () => {
+    this.size = item.screenSize ?? SCREEN; this.rig.enterScreen(item.screen, this.size, async () => {
       if (this.token !== token) return;
       this.restoreFocus = openLayer(this.layer, $('mac-exit')); this.layer.setAttribute('aria-label', `${item.name}, ${item.facts.Station ?? item.facts.Room}`); this.#boot(true); this.#layout(); $('mac-note').textContent = 'Starting up…';
       const src = await source; if (this.token !== token) return;
@@ -51,7 +51,7 @@ export class MacSession {
   #offline() { $('mac-stage').replaceChildren(createMiniDesktop()); this.#boot(false); this.#layout(); $('mac-note').textContent = 'apple-os can’t be reached from here, so this is the built-in desktop. Press Esc to return.'; }
   #boot(on) { $('mac-boot').hidden = !on; }
   #layout() {
-    if (!this.item || this.layer.hidden || !this.rig.screen) return; const r = this.rig.screenRect(), s = $('mac-screen').style; s.left = `${r.left}px`; s.top = `${r.top}px`; s.width = `${r.width}px`; s.height = `${r.height}px`;
+    if (!this.item || this.layer.hidden || !this.rig.screen) return; const HEIGHT = heightFor(this.size), r = this.rig.screenRect(), s = $('mac-screen').style; s.left = `${r.left}px`; s.top = `${r.top}px`; s.width = `${r.width}px`; s.height = `${r.height}px`;
     Object.assign($('mac-stage').style, { width: `${WIDTH}px`, height: `${HEIGHT}px`, transform: `scale(${r.width / WIDTH}, ${r.height / HEIGHT})` });
   }
   close() {

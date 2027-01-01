@@ -26,7 +26,7 @@ export class NotepadPanel {
   get open() { return !!this.item; }
   get strokes() { return (this.item.pad.strokes ??= []); }
 
-  launch(item) { if (this.item) return; this.item = item; this.torn = null; $('torn-note').textContent = ''; this.#tray(null); this.restore = openLayer(this.layer, $('pad-pens').firstElementChild); this.#redraw(); }
+  launch(item) { if (this.item) return; this.item = item; $('torn-pin').hidden = !item.pad.pin; this.torn = null; $('torn-note').textContent = ''; this.#tray(null); this.restore = openLayer(this.layer, $('pad-pens').firstElementChild); this.#redraw(); }
   close() {
     if (!this.item || this.tearing) return; const item = this.item, used = this.strokes.length > 0;
     if (used) { const c = blank(); this.#paper(c.getContext('2d')); c.getContext('2d').drawImage(this.sheet, 0, 0); showOnPad(item.pad, c); } else showOnPad(item.pad, null);
